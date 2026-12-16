@@ -994,6 +994,13 @@ function renderArticles() {
   const box = $("#articles-list");
   const mc = $("#me-articles-count");
   if (mc) mc.textContent = state.articles.length ? `${state.articles.length} 篇` : "";
+  const connected = !STATIC_MODE || WorkbenchCloud.connected;
+  const help = $("#articles-push-help");
+  if (help) help.textContent = !connected
+    ? "连接电脑后可从文章库直接发送，请先到「我的 → 模型与栏目」导入连接配置。"
+    : STATIC_MODE
+      ? "「存入草稿箱」只存草稿；「一键发送」会群发给全部粉丝，需确认并保持电脑和连接窗口开启。"
+      : "「存入草稿箱」只存草稿；「一键发送」会群发给全部粉丝，提交前需要确认。";
   if (!state.articles.length) {
     box.innerHTML = '<div class="empty">还没有文章。去「写作台」生成一篇吧。</div>';
     return;
@@ -1009,11 +1016,36 @@ function renderArticles() {
       </div>
       <div class="row">
         <button class="ghost small btn-open-article" data-id="${esc(a.id)}">打开</button>
-        ${STATIC_MODE && !WorkbenchCloud.connected ? "" : `<button class="primary small btn-push-article" data-id="${esc(a.id)}">送入草稿箱</button>`}
+        <button class="ghost small btn-push-article" data-id="${esc(a.id)}" data-mode="draft" ${connected ? "" : "disabled"}>存入草稿箱</button>
+        <button class="primary small btn-push-article" data-id="${esc(a.id)}" data-mode="mass" ${connected ? "" : "disabled"}>一键发送</button>
         <button class="danger small btn-del-article" data-id="${esc(a.id)}">删除</button>
       </div>
     </div>`;
   }).join("");
+}
+
+async function pushArticleFromLibrary(id, mode) {
+  const item = state.articles.find((x) => x.id === id);
+  if (!item) throw new Error("文章不存在，请刷新后重试");
+  return withArticleLock(async () => {
+    if (state.currentArticle?.id === id) await saveArticle(true);
+    await saveEditor();
+    const latest = state.articles.find((x) => x.id === id) || item;
+    if (mode === "mass") {
+      if (Array.from(latest.title || "").length > 32) throw new Error("请先打开文章，把公众号标题缩短至 32 个字以内");
+      if (!confirm(`确认将《${latest.title || "这篇文章"}》一键群发给全部粉丝？\n这会占用公众号群发次数；若开启群发保护，微信仍会要求管理员确认。`)) return;
+    }
+    const res = await api(`/api/articles/${id}/push`, { method: "POST", body: { mode, confirm_mass: mode === "mass" } });
+    state.articles = (await api("/api/articles")).articles;
+    if (state.currentArticle?.id === id) {
+      const pushed = res.article || state.articles.find((x) => x.id === id) || {};
+      state.currentArticle = { ...state.currentArticle, status: pushed.status || res.status || state.currentArticle.status, wechat: pushed.wechat || res };
+      $("#a-status").textContent = STATUS_TEXT[state.currentArticle.status] || state.currentArticle.status || "";
+      $("#btn-mass-status").classList.toggle("hidden", !state.currentArticle.wechat?.msg_id);
+    }
+    renderArticles();
+    toast(res.message || (mode === "mass" ? "群发任务已提交微信" : "已送入公众号草稿箱"), "ok");
+  });
 }
 
 $("#articles-list").addEventListener("click", async (e) => {
@@ -1036,20 +1068,8 @@ $("#articles-list").addEventListener("click", async (e) => {
       });
     } catch (err) { toast(err.message, "error"); }
   } else if (b.classList.contains("btn-push-article")) {
-    if (b.disabled) return;
-    b.disabled = true;
-    const old = b.textContent;
-    b.textContent = "推送中…";
-    try {
-      if (state.currentArticle?.id === id) await saveArticle(true);
-      const res = await api(`/api/articles/${id}/push`, { method: "POST", body: { mode: "draft" } });
-      toast(res.message || "已送入草稿箱", "ok");
-      state.articles = (await api("/api/articles")).articles;
-      renderArticles();
-      if (state.currentArticle && state.currentArticle.id === id) setCurrentArticle(res.article);
-    } catch (err) { toast(err.message, "error"); }
-    b.disabled = false;
-    b.textContent = old;
+    const mode = b.dataset.mode === "mass" ? "mass" : "draft";
+    await withBusy(b, () => pushArticleFromLibrary(id, mode))();
   } else if (b.classList.contains("btn-del-article")) {
     const item = (state.articles || []).find((x) => x.id === id);
     if (!confirm(`确定删除《${item ? item.title : "这篇文章"}》？\n本地的正文、封面、预览文件都会一起删掉，不可恢复。`)) return;
