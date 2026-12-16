@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; frame-src 'self' about:; object-src 'none'; base-uri 'self'; form-action 'self';">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#eef2fb">
+<meta name="description" content="随手记录素材，与 AI 对话，整理大纲、打磨文章的个人内容工作台。">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>内容工作台</title>
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="stylesheet" href="./style.e1a1a0c4d478.css">
+</head>
+<body>
+<div class="bg"></div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="startup-status" class="startup-status" role="status"><span>正在打开工作台…</span> <button id="btn-retry-init" class="ghost small hidden">重试</button></div>
+<div id="connection-status" class="connection-status hidden" role="status"></div>
+<noscript><p class="startup-status">请在浏览器中启用 JavaScript 后使用工作台。</p></noscript>
+
+<main id="workspace" inert>
+  <!-- 首页 · 对话 -->
+  <section id="tab-dialogue" class="tab-panel active">
+    <div id="home-chat" class="home-chat"></div>
+    <div id="home-actions" class="home-actions">
+      <button class="chip-action" id="btn-home-start">✦ 开始一场激发对话</button>
+      <button class="chip-action" id="btn-home-note">＋ 记一条素材</button>
+      <button class="chip-action" id="btn-home-critique">✎ 评点一段文字</button>
+      <button class="chip-action" id="btn-home-write">去写作 →</button>
+    </div>
+    <div class="home-dock">
+      <div id="home-dock-chips" class="dock-chips hidden">
+        <button id="btn-iv-finish" class="dock-finish">聊够了，沉淀</button>
+        <button id="btn-iv-continue" class="dock-finish">接着聊 · 新对话</button>
+        <button id="btn-iv-to-note" class="dock-finish">存进素材库</button>
+      </div>
+      <div class="composer">
+        <button id="btn-home-plus" class="composer-btn" title="记一条素材" aria-label="记一条素材">＋</button>
+        <textarea id="iv-topic" rows="1" aria-label="对话内容" placeholder="想聊什么？直接发给我；留空也行"></textarea>
+        <button id="btn-iv-send" class="composer-send" title="发送" aria-label="发送">↑</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 写作 -->
+  <section id="tab-write" class="tab-panel">
+    <div class="card">
+      <div class="card-title">写什么</div>
+      <input id="w-topic" placeholder="选题，例如：为什么越努力越焦虑">
+      <div class="row" style="margin-top:8px">
+        <button id="btn-hot" class="ghost small">今日热点</button>
+        <span class="muted small" id="hot-help">点热点可填入选题</span>
+      </div>
+      <div id="hot-list" class="hot-list hidden"></div>
+      <div class="grid2">
+        <div>
+          <label>栏目</label>
+          <select id="w-template"></select>
+        </div>
+        <div>
+          <label>模型</label>
+          <select id="w-model"></select>
+        </div>
+      </div>
+      <label>补充要求（可选）</label>
+      <input id="w-extra" placeholder="比如：更口语一点、结尾用提问">
+      <details class="fold" style="margin-top:12px">
+        <summary>参考素材（已选 <span id="w-mat-count">0</span> 条）</summary>
+        <input id="w-mat-search" placeholder="搜索素材…" style="margin-top:8px">
+        <div id="w-materials" class="mat-list"></div>
+      </details>
+    </div>
+
+    <div class="card">
+      <div class="card-title">写出来</div>
+      <div class="row">
+        <button id="btn-outline" class="ghost" style="flex:1">① 生成大纲</button>
+        <button id="btn-draft" class="primary" style="flex:1">② 写成稿</button>
+      </div>
+      <textarea id="w-outline" rows="7" style="margin-top:10px" placeholder="点「生成大纲」：AI 会先做作者视角、读者视角的分析，再给出结构大纲，可以修改后再写成稿"></textarea>
+    </div>
+
+    <div class="card" id="article-panel">
+      <div class="card-title wrap">成稿与修改 <span class="muted small" id="a-status"></span></div>
+      <div id="a-empty" class="empty">还没有文章。先在上面生成「写作分析 + 大纲」，再点「写成稿」，然后可以分段打磨、校准对话。</div>
+      <div id="a-editor" class="hidden">
+        <input id="a-title" placeholder="标题">
+        <div id="a-title-alt" class="chips"></div>
+        <div class="row between wrap" style="margin-top:12px">
+          <div class="seg">
+            <button class="seg-btn active" data-view="edit">编辑</button>
+            <button class="seg-btn" data-view="sections">分段打磨</button>
+            <button class="seg-btn" data-view="preview">公众号预览</button>
+          </div>
+          <img id="a-cover-thumb" class="cover-thumb" title="封面图">
+        </div>
+        <textarea id="a-body" rows="16" style="margin-top:10px"></textarea>
+        <div id="a-sections" class="sections hidden"></div>
+        <iframe id="a-preview" class="preview-frame hidden" title="公众号文章预览" sandbox=""></iframe>
+        <textarea id="a-digest" rows="2" style="margin-top:10px" placeholder="摘要（公众号卡片上显示）"></textarea>
+        <div id="a-review" class="muted small hidden" style="margin-top:8px"></div>
+
+        <div class="card-title" style="margin-top:18px">校准对话</div>
+        <div class="muted small" style="margin-bottom:8px">哪里不像你想说的，直接说。你的话会被记住，用来校准以后的文章。</div>
+        <div id="a-chat" class="chat"></div>
+        <div id="a-proposal" class="proposal hidden"></div>
+        <div class="row" style="margin-top:10px">
+          <input id="a-instruction" placeholder="比如：开头太像范文了，平实一点">
+          <button id="btn-chat-send" class="primary">发送</button>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button id="btn-save-article" class="ghost" style="flex:1">保存</button>
+          <button id="btn-push-draft" class="primary" style="flex:1.4">发送到草稿箱</button>
+        </div>
+        <div class="row wrap" style="margin-top:10px">
+          <button id="btn-export-md" class="ghost small">导出 Markdown</button>
+          <button id="btn-export-html" class="ghost small">导出排版 HTML</button>
+        </div>
+        <p id="static-publish-help" class="muted small hidden">静态版可导出文章后手动发布到公众号。微信推送、数据同步和定时发文需要 Python 工作台。</p>
+
+        <div class="card-title" style="margin-top:18px">这篇写得怎样</div>
+        <div class="muted small" style="margin-bottom:8px">评价进入记忆：满意的片段当正例，废弃/不满意的当反例；数据帮你判断读者吃哪一套。</div>
+        <div class="grid2">
+          <div><label>我的评价</label><select id="a-rating"><option value="">未评价</option><option value="good">满意</option><option value="ok">一般</option><option value="bad">不满意</option></select></div>
+          <div><label>状态</label><select id="a-abandoned"><option value="0">保留</option><option value="1">废弃</option></select></div>
+        </div>
+        <div class="grid2">
+          <div><label>阅读数</label><input id="a-reads" type="number" placeholder="选填"></div>
+          <div><label>点赞数</label><input id="a-likes" type="number" placeholder="选填"></div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button id="btn-a-feedback" class="ghost" style="flex:1">保存评价</button>
+          <button id="btn-a-sync" class="ghost" style="flex:1">同步公众号数据</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 我的 -->
+  <section id="tab-me" class="tab-panel">
+    <div class="me-profile">
+      <div class="me-profile-name" id="account-name">架构逃逸</div>
+      <div class="me-profile-sub" id="storage-mode">内容工作台 · 本机</div>
+    </div>
+    <div id="me-menu">
+      <div class="me-group-label">内容</div>
+      <div class="me-group">
+        <button class="me-item" data-me="articles">
+          <span class="me-ico"><svg viewBox="0 0 24 24"><path d="M6 3h9l5 5v13H6z"/><path d="M15 3v5h5"/><path d="M9 13h6M9 17h6"/></svg></span>
+          <span class="me-label">文章库</span><span class="me-count" id="me-articles-count"></span><span class="me-arrow">›</span>
+        </button>
+        <button class="me-item" data-me="notes">
+          <span class="me-ico"><svg viewBox="0 0 24 24"><path d="M4 4.5h13a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H4z"/><path d="M8 9.5h8M8 13h8M8 16.5h5"/></svg></span>
+          <span class="me-label">素材库</span><span class="me-arrow">›</span>
+        </button>
+        <button class="me-item" data-me="voice">
+          <span class="me-ico"><svg viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="M13 6l4 4"/><path d="M19 15l2 5-5-2"/></svg></span>
+          <span class="me-label">写作沉淀</span><span class="me-arrow">›</span>
+        </button>
+      </div>
+      <div class="me-group-label">创作设置</div>
+      <div class="me-group">
+        <button class="me-item" data-me="backup" id="backup-menu">
+          <span class="me-ico" aria-hidden="true">↥</span>
+          <span class="me-label">数据与备份</span><span class="me-arrow">›</span>
+        </button>
+        <button class="me-item" data-me="theme">
+          <span class="me-ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/></svg></span>
+          <span class="me-label">主题外观</span><span class="me-arrow">›</span>
+        </button>
+        <button class="me-item" data-me="autopilot">
+          <span class="me-ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+          <span class="me-label">每日自动发文</span><span class="me-arrow">›</span>
+        </button>
+        <button class="me-item" data-me="typeset">
+          <span class="me-ico"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 2-2s-.8-2-.8-3c0-1 .8-2 2.3-2H18a3 3 0 0 0 3-3c0-4-4-8-9-8z"/><circle cx="8" cy="11" r="1"/><circle cx="12" cy="8" r="1"/><circle cx="16" cy="11" r="1"/></svg></span>
+          <span class="me-label">排版风格</span><span class="me-arrow">›</span>
+        </button>
+        <button class="me-item" data-me="models">
+          <span class="me-ico"><svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 9h6v6H9z"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></span>
+          <span class="me-label">模型与栏目</span><span class="me-arrow">›</span>
+        </button>
+      </div>
+    </div>
+
+    <div id="sub-backup" class="me-sub hidden">
+      <div class="me-sub-head"><button class="me-back">‹ 我的</button><span>数据与备份</span></div>
+      <div class="card">
+        <div class="card-title">在手机上独立使用</div>
+        <p class="muted small">iPhone：用 Safari 打开本站，点击分享 → 添加到主屏幕。Android：用 Chrome 或 Edge 打开，选择菜单 → 安装应用或添加到主屏幕。</p>
+        <p class="muted small">首次联网加载并缓存完成后，可离线记录和编辑，无需电脑开机。AI 需要联网，请在「模型与栏目」配置自己的接口。</p>
+      </div>
+      <div class="card">
+        <div class="card-title">保管好你的内容</div>
+        <p class="muted small">素材、文章、对话与设置保存在当前浏览器，刷新后仍然保留。更换设备、域名或清除网站数据前，请导出备份；在新设备导入即可迁移。</p>
+        <label class="backup-key-option"><input type="checkbox" id="backup-keys"> 备份包含模型 API Key（请妥善保管文件）</label>
+        <div class="row wrap">
+          <button id="btn-backup-export" class="primary">导出备份</button>
+          <button id="btn-backup-import" class="ghost">导入备份</button>
+        </div>
+        <input type="file" id="backup-file" accept=".json,application/json" hidden>
+        <p class="muted small" id="backup-status">备份默认不包含 API Key。导入会替换此浏览器中的工作台数据。</p>
+        <button id="btn-storage-persist" class="ghost small">申请保留本机数据</button>
+      </div>
+    </div>
+
+    <!-- 子页：文章库 -->
+    <div id="sub-articles" class="me-sub hidden">
+      <div class="me-sub-head"><button class="me-back">‹ 我的</button><span>文章库</span></div>
+      <div class="card"><div id="articles-list" class="list"></div></div>
+    </div>
+
+    <!-- 子页：素材库 -->
+    <div id="sub-notes" class="me-sub hidden">
+      <div class="me-sub-head"><button class="me-back">‹ 我的</button><span>素材库</span></div>
+      <div class="card">
+        <textarea id="note-content" rows="2" placeholder="随手记一条，或粘贴一段文字…"></textarea>
+        <div class="row" style="margin-top:8px">
+          <input id="note-tags" placeholder="标签，逗号分隔">
+          <button id="btn-upload-note" class="ghost">上传</button>
+          <button id="btn-save-note" class="primary">保存</button>
+        </div>
+        <div class="muted small" style="margin-top:5px">可上传 .md / .txt / .docx（多选）</div>
+        <input type="file" id="note-file" accept=".md,.markdown,.txt,.docx" multiple hidden>
+      </div>
+      <div class="card">
+        <div class="row wrap">
+          <input id="note-search" placeholder="搜索素材…">
+          <select id="note-tag-filter"><option value="">全部标签</option></select>
+          <select id="note-status-filter">
+            <option value="">全部</option>
+            <option value="unused">未用</option>
+            <option value="used">已用</option>
+          </select>
+        </div>
+        <div class="muted small" id="note-count" style="margin-top:8px"></div>
+        <div id="notes-list" class="list"></div>
+      </div>
+    </div>
+
+    <!-- 子页：写作沉淀 -->
+    <div id="sub-voice" class="me-sub hidden">
+      <div class="me-sub-head"><button class="me-back">‹ 我的</button><span>写作沉淀</span></div>
+      <div class="card">
+        <select id="v-layer"></select>
+        <textarea id="v-content" rows="14" style="margin-top:8px"></textarea>
+        <div class="row" style="margin-top:8px">
+          <button id="btn-v-save" class="ghost" style="flex:1">保存这一层</button>
+          <button id="btn-v-learn" class="primary" style="flex:1">让 AI 沉淀风格</button>
+        </div>
+        <div class="muted small" style="margin-top:6px">写作时 AI 会读取这里全部内容（理想风格、文风、作者档案、读者画像、写作原则、原声样本、禁用清单、反馈记录）。「反馈记录」来自你的对话和修改意见；点「让 AI 沉淀风格」会把它吸收进理想风格、文风和禁用清单。</div>
+      </div>
+    </div>
+
+    <!-- 子页：主题外观 -->
+    <div id="sub-theme" class="me-sub hidden">
+      <div class="me-sub-head"><button class="me-back">‹ 我的</button><span>主题外观</span></div>
+      <div class="card">
+        <div class="muted small" style="margin-bottom:10px">选一个色系，背景和强调色会一起换。</div>
+        <div id="theme-grid" class="theme-grid"></div>
+      </div>
+    </div>
+
+    <!-- 子页：每日自动发文 -->
+    <div id="sub-autopilot" class="me-sub hidden">
+      <div class="me-sub-head"><button class="me-back">‹ 我的</button><span>每日自动发文</span></div>
+      <div class="card">
+        <div class="row between">
+          <span>启用定时（到点自动选题、写稿、存草稿箱）</span>
+          <input type="checkbox" id="ap-enabled" class="switch">
+        </div>
+        <div class="grid2">
+          <div><label>每天时间</label><input type="time" id="ap-time"></div>
+          <div><label>栏目</label><select id="ap-template"></select></div>
+        </div>
+        <div class="grid2">
+          <div><label>模型</label><select id="ap-model"></select></div>
+          <div>
+            <label>自动带上未用素材</label>
+            <select id="ap-notes"><option value="1">是</option><option value="0">否</option></select>
+          </div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button id="btn-ap-save" class="primary" style="flex:1">保存设置</button>
+          <button id="btn-ap-run" class="ghost" style="flex:1">立即跑一次</button>
+        </div>
+        <div class="muted small" id="ap-status" style="margin-top:8px"></div>
+      </div>
+    </div>
+
+    <!-- 子页：排版风格 -->
+    <div id="sub-typeset" class="me-sub hidden">
+      <div class="me-sub-head"><button class="me-back">‹ 我的</button><span>排版风格</span></div>
+      <div class="card">
+        <div class="muted small" id="ts-current"></div>
+        <div class="row" style="margin-top:10px">
+          <input id="ts-instruction" placeholder="跟 AI 说想要什么风格，例如：标题用绿色，重点加下划线">
+          <button id="btn-ts-ai" class="primary">让 AI 改</button>
+        </div>
+        <div class="muted small" style="margin-top:6px">对之后新生成或重新保存的文章生效；默认是全部普通字体、只用加粗和下划线。</div>
+        <div class="row" style="margin-top:8px"><button id="btn-ts-reset" class="ghost small">恢复极简默认</button></div>
+      </div>
+    </div>
+
+    <!-- 子页：模型与栏目 -->
+    <div id="sub-models" class="me-sub hidden">
+      <div class="me-sub-head"><button class="me-back">‹ 我的</button><span>模型与栏目</span></div>
+      <div class="card">
+        <div class="card-title">模型 <button id="btn-add-model" class="ghost small">+ 新增</button></div>
+        <p id="static-model-help" class="muted small hidden">API Key 仅保存在此浏览器。AI 请求会将本次素材和写作档案发送到你配置的接口；接口需支持 OpenAI Chat Completions 和浏览器跨域访问（CORS）。</p>
+        <div id="models-list" class="list"></div>
+        <div class="row" style="margin-top:10px"><button id="btn-save-models" class="primary" style="flex:1">保存模型</button></div>
+      </div>
+      <details class="card fold">
+        <summary>栏目模板（<span id="tpl-count">4</span> 个）</summary>
+        <div id="templates-list" class="list"></div>
+        <div class="row" style="margin-top:10px">
+          <button id="btn-add-template" class="ghost" style="flex:1">+ 新增栏目</button>
+          <button id="btn-save-templates" class="primary" style="flex:1">保存栏目</button>
+        </div>
+      </details>
+    </div>
+  </section>
+</main>
+
+<nav class="tabbar" aria-label="主导航" inert>
+  <button class="tab active" data-tab="dialogue">
+    <svg viewBox="0 0 24 24"><path d="M4 5h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-5 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/><path d="M8 9.5h8M8 13h5"/></svg>
+    <span>对话</span>
+  </button>
+  <button class="tab" data-tab="write">
+    <svg viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="M13 6l4 4"/></svg>
+    <span>写作</span>
+  </button>
+  <button class="tab" data-tab="me">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5"/></svg>
+    <span>我的</span>
+  </button>
+</nav>
+
+<!-- 评点文字弹层 -->
+<div id="critique-modal" class="pk-mask hidden" role="dialog" aria-modal="true" aria-label="评点一段文字">
+  <div class="note-sheet">
+    <div class="pk-head"><span>评点一段文字</span><button type="button" class="pk-close" id="cr-close">取消</button></div>
+    <textarea id="cr-text" rows="6" placeholder="把想让我评点的文字贴在这里：自己写的、别人写的、刚生成的都行。我会说说它用了什么手法、哪些地方打动人、它反映出你喜欢什么样的文字。"></textarea>
+    <div class="row" style="margin-top:8px">
+      <button id="cr-submit" class="primary" style="flex:1">提交评点</button>
+    </div>
+  </div>
+</div>
+
+<!-- 首页随手记素材弹层 -->
+<div id="note-modal" class="pk-mask hidden" role="dialog" aria-modal="true" aria-label="记一条素材">
+  <div class="note-sheet">
+    <div class="pk-head"><span>记一条素材</span><button type="button" class="pk-close" id="qn-close">取消</button></div>
+    <textarea id="qn-content" rows="4" placeholder="随手记一条，或粘贴一段文字…"></textarea>
+    <div class="row" style="margin-top:8px">
+      <input id="qn-tags" placeholder="标签，逗号分隔">
+      <button id="qn-upload" class="ghost">上传</button>
+      <button id="qn-save" class="primary">保存</button>
+    </div>
+    <input type="file" id="qn-file" accept=".md,.markdown,.txt,.docx" multiple hidden>
+  </div>
+</div>
+
+<script defer src="./runtime-config.ed95ba4ef527.js"></script>
+<script defer src="./vendor/markdown-it.min.38c70a1e7ca9.js"></script>
+<script defer src="./vendor/fflate.c3b34f2e9f5e.js"></script>
+<script defer src="./storage.95552983bd7b.js"></script>
+<script defer src="./article-renderer.79fbd0b1d9fb.js"></script>
+<script defer src="./local-api.ca5e1130dc00.js"></script>
+<script defer src="./app.0c79ddc94817.js"></script>
+</body>
+</html>

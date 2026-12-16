@@ -1,0 +1,29 @@
+{
+  "format": "content-workbench-pages",
+  "files": [
+    ".nojekyll",
+    "_headers",
+    "app.0c79ddc94817.js",
+    "article-renderer.79fbd0b1d9fb.js",
+    "bg_amber.9adeb827f9a6.jpg",
+    "bg_blue.a188ec175610.jpg",
+    "bg_green.1370496690f1.jpg",
+    "bg_pink.2ace6787fee3.jpg",
+    "bg_purple.fb99f372ed9a.jpg",
+    "icon-192.png",
+    "icon-512.png",
+    "icon.svg",
+    "index.html",
+    "local-api.ca5e1130dc00.js",
+    "manifest.webmanifest",
+    "runtime-config.ed95ba4ef527.js",
+    "storage.95552983bd7b.js",
+    "style.e1a1a0c4d478.css",
+    "sw.js",
+    "vendor/README.md",
+    "vendor/fflate-LICENSE",
+    "vendor/fflate.c3b34f2e9f5e.js",
+    "vendor/markdown-it-LICENSE",
+    "vendor/markdown-it.min.38c70a1e7ca9.js"
+  ]
+}
