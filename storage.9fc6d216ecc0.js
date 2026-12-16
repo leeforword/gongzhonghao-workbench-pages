@@ -15,7 +15,7 @@
   const fresh = () => ({
     account: "内容工作台", notes: [], articles: [], models: [], dialogues: [],
     templates: JSON.parse(JSON.stringify(templates)), voice: {}, typeset: { ...DEFAULT_TYPESET },
-    autopilot: { enabled: false }, editor: null,
+    autopilot: { enabled: false }, editor: null, cloud: null,
   });
   let opening;
   function open() {
@@ -89,7 +89,7 @@
         const fields = {
           notes: ["id", "created", "content"],
           articles: ["id", "created", "title", "digest", "body", "outline", "status", "topic", "extra", "model_id", "model_name", "template_id", "review_notes", "rating"],
-          models: ["id", "name", "model", "base_url", "api_key"],
+          models: ["id", "name", "model", "base_url", "api_key", "api_type"],
           templates: ["id", "name", "description", "prompt"],
           dialogues: ["id", "created", "topic", "status", "summary", "carry_summary", "memory_summary", "prev_id"],
         }[key];
@@ -102,6 +102,7 @@
           clean.abandoned = !!item.abandoned;
           clean.metrics = Object.fromEntries(["reads", "likes", "shares", "wow"].filter(k => Number.isFinite(item.metrics?.[k])).map(k => [k, Math.max(0, item.metrics[k])]));
           clean.chat = Array.isArray(item.chat) ? item.chat.map(m => ({ role: m?.role === "user" ? "user" : "assistant", content: string(m?.content), has_proposal: !!m?.has_proposal })) : [];
+          if (item.wechat && typeof item.wechat === "object") clean.wechat = Object.fromEntries(["msg_id", "media_id", "status"].map(k => [k, string(item.wechat[k], 200)]));
         }
         if (key === "dialogues") {
           clean.rounds = Array.isArray(item.rounds) ? item.rounds.map(r => ({
@@ -116,6 +117,7 @@
     }
     out.account = string(source.account, 100) || out.account;
     out.typeset = normalizeTypeset(source.typeset);
+    if (source.cloud && typeof source.cloud === "object") out.cloud = { endpoint: string(source.cloud.endpoint, 500), token: string(source.cloud.token, 500), kind: source.cloud.kind === "local" ? "local" : "cloud" };
     for (const key of ["ideal", "style", "author", "reader", "principles", "samples", "banned", "feedback"]) out.voice[key] = string(source.voice?.[key]);
     // 恢复写作草稿，但不从备份启用任何自动发布任务。
     if (source.editor && typeof source.editor === "object") {
@@ -131,7 +133,7 @@
     read: () => transaction(), change: transaction, id, now, tags, newNote, normalizeTypeset, fresh,
     async backup(includeKeys = false) {
       const data = await transaction();
-      if (!includeKeys) data.models.forEach(m => { m.api_key = ""; });
+      if (!includeKeys) { data.models.forEach(m => { m.api_key = ""; }); if (data.cloud) data.cloud.token = ""; }
       return { format: "content-workbench", version: 1, exportedAt: new Date().toISOString(), data };
     },
     async restore(input) {

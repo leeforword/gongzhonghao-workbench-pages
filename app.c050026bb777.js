@@ -684,7 +684,7 @@ $("#btn-draft").addEventListener("click", withBusy($("#btn-draft"), async () => 
 }));
 
 /* ---------------- 文章面板 ---------------- */
-const STATUS_TEXT = { local: "已自动保存（本地）", pushed_draft: "已送入草稿箱", published: "已发布" };
+const STATUS_TEXT = { local: "已自动保存（本地）", pushed_draft: "已送入草稿箱", mass_submitted: "群发已提交微信", published: "已发布" };
 
 function renderChat(a) {
   const box = $("#a-chat");
@@ -770,6 +770,7 @@ function setCurrentArticle(a) {
     .map((t) => `<button class="chip-btn ${t === a.title ? "active" : ""}" data-title="${esc(t)}">${esc(t)}</button>`)
     .join("");
   $("#a-status").textContent = STATUS_TEXT[a.status] || a.status || "";
+  $("#btn-mass-status").classList.toggle("hidden", !a.wechat?.msg_id);
   if (!STATIC_MODE) $("#a-cover-thumb").src = `/api/articles/${a.id}/cover.png?t=${Date.now()}`;
   $("#a-cover-thumb").classList.toggle("hidden", STATIC_MODE);
   const rateSel = $("#a-rating");
@@ -939,16 +940,30 @@ $("#a-instruction").addEventListener("keydown", (e) => {
   }
 });
 
-$("#btn-push-draft").addEventListener("click", withBusy($("#btn-push-draft"), async () => {
+async function pushCurrentArticle(mode) {
+  return withArticleLock(async () => {
   const a = state.currentArticle;
   if (!a) throw new Error("还没有文章");
   await saveArticle(true);
-  const res = await api(`/api/articles/${a.id}/push`, { method: "POST", body: { mode: "draft" } });
+  await saveEditor();
+  if (mode === "mass" && !confirm(`确认将《${state.currentArticle.title}》群发给全部粉丝？\n这会占用公众号的群发次数，请确认正文与标题已审核。`)) return;
+  const res = await api(`/api/articles/${a.id}/push`, { method: "POST", body: { mode, confirm_mass: mode === "mass" } });
   state.currentArticle = res.article;
   $("#a-status").textContent = STATUS_TEXT[res.article.status] || "";
+  $("#btn-mass-status").classList.toggle("hidden", !res.article.wechat?.msg_id);
   state.articles = (await api("/api/articles")).articles;
   renderArticles();
-  toast(res.message || "已送入草稿箱", "ok");
+  toast(res.message || "已提交微信", "ok");
+  });
+}
+$("#btn-push-draft").addEventListener("click", withBusy($("#btn-push-draft"), () => pushCurrentArticle("draft")));
+$("#btn-push-mass").addEventListener("click", withBusy($("#btn-push-mass"), () => pushCurrentArticle("mass")));
+$("#btn-mass-status").addEventListener("click", withBusy($("#btn-mass-status"), async () => {
+  const msg_id = state.currentArticle?.wechat?.msg_id;
+  if (!msg_id) throw new Error("这篇文章还没有群发任务");
+  const result = STATIC_MODE ? await WorkbenchCloud.request("/api/wechat/result", { msg_id }) : await api("/api/wechat/result", { method: "POST", body: { msg_id } });
+  const labels = { SEND_SUCCESS: "微信已完成群发", SENDING: "微信正在群发", SEND_FAIL: "群发失败，请查看公众号后台", DELETE: "群发消息已删除" };
+  toast(labels[result.msg_status] || `微信状态：${result.msg_status}`, "info");
 }));
 
 $("#btn-a-feedback").addEventListener("click", withBusy($("#btn-a-feedback"), async () => {
@@ -983,7 +998,7 @@ function renderArticles() {
     box.innerHTML = '<div class="empty">还没有文章。去「写作台」生成一篇吧。</div>';
     return;
   }
-  const statusMap = { local: ["本地草稿", "unused"], pushed_draft: ["已入草稿箱", "used"], published: ["已发布", "used"] };
+  const statusMap = { local: ["本地草稿", "unused"], pushed_draft: ["已入草稿箱", "used"], mass_submitted: ["群发已提交", "used"], published: ["已发布", "used"] };
   box.innerHTML = state.articles.map((a) => {
     const [label, cls] = statusMap[a.status] || [a.status || "本地草稿", "unused"];
     return `<div class="article-card">
@@ -994,7 +1009,7 @@ function renderArticles() {
       </div>
       <div class="row">
         <button class="ghost small btn-open-article" data-id="${esc(a.id)}">打开</button>
-        ${STATIC_MODE ? "" : `<button class="primary small btn-push-article" data-id="${esc(a.id)}">送入草稿箱</button>`}
+        ${STATIC_MODE && !WorkbenchCloud.connected ? "" : `<button class="primary small btn-push-article" data-id="${esc(a.id)}">送入草稿箱</button>`}
         <button class="danger small btn-del-article" data-id="${esc(a.id)}">删除</button>
       </div>
     </div>`;
@@ -1026,6 +1041,7 @@ $("#articles-list").addEventListener("click", async (e) => {
     const old = b.textContent;
     b.textContent = "推送中…";
     try {
+      if (state.currentArticle?.id === id) await saveArticle(true);
       const res = await api(`/api/articles/${id}/push`, { method: "POST", body: { mode: "draft" } });
       toast(res.message || "已送入草稿箱", "ok");
       state.articles = (await api("/api/articles")).articles;
@@ -1064,6 +1080,7 @@ $("#articles-list").addEventListener("click", async (e) => {
 
 /* ---------------- 设置 ---------------- */
 function renderSettings() {
+  WorkbenchCloud.render();
   renderVoice();
   const tc = $("#tpl-count");
   if (tc) tc.textContent = state.templates.length;
@@ -1081,6 +1098,7 @@ function renderSettings() {
       <input class="m-base" value="${esc(m.base_url)}">
       <label>API Key</label>
       <input class="m-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="模型 API Key" value="${esc(m.api_key)}">
+      <label>接口类型</label><select class="m-protocol"><option value="chat_completions" ${m.api_type !== "responses" ? "selected" : ""}>Chat Completions</option><option value="responses" ${m.api_type === "responses" ? "selected" : ""}>Responses API</option></select>
       <div class="row" style="margin-top:8px">
         <button class="ghost small btn-test-model" data-idx="${i}">测试连接</button>
         <button class="danger small btn-del-model" data-idx="${i}">删除</button>
@@ -1205,6 +1223,7 @@ function collectModels() {
     model: c.querySelector(".m-model").value.trim(),
     base_url: c.querySelector(".m-base").value.trim(),
     api_key: c.querySelector(".m-key").value.trim(),
+    api_type: c.querySelector(".m-protocol").value,
   }));
 }
 
@@ -1303,6 +1322,7 @@ $("#models-list").addEventListener("click", async (e) => {
         base_url: card.querySelector(".m-base").value.trim(),
         api_key: card.querySelector(".m-key").value.trim(),
         model: card.querySelector(".m-model").value.trim(),
+        api_type: card.querySelector(".m-protocol").value,
       };
       if (!payload.base_url || !payload.model) { toast("请先填 Base URL 和模型名", "error"); return; }
       if (b.disabled) return;
@@ -1520,7 +1540,7 @@ document.addEventListener("visibilitychange", () => {
 });
 window.addEventListener("pagehide", () => { saveEditor().catch(() => {}); });
 window.addEventListener("beforeunload", event => {
-  if (STATIC_MODE && initialized && (editorRevision > savedRevision || WorkbenchLocal.busy)) { event.preventDefault(); event.returnValue = ""; }
+  if (STATIC_MODE && initialized && (editorRevision > savedRevision || WorkbenchLocal.busy || WorkbenchCloud.busy)) { event.preventDefault(); event.returnValue = ""; }
 });
 function download(name, text, type) {
   const url = URL.createObjectURL(new Blob([text], { type }));
@@ -1549,7 +1569,7 @@ $("#backup-file").addEventListener("change", async event => {
     if (file.size > 50 * 1024 * 1024) throw new Error("备份文件超过 50MB");
     const backup = JSON.parse(await file.text());
     WorkbenchStore.validateBackup(backup);
-    if (WorkbenchLocal.busy) throw new Error("请等待当前 AI 请求完成后再导入备份");
+    if (WorkbenchLocal.busy || WorkbenchCloud.busy) throw new Error("请等待当前请求完成后再导入备份");
     if (!confirm("导入将替换此浏览器中的素材、文章、对话和设置。请先导出当前备份。确定继续？")) return;
     clearTimeout(editorTimer);
     await editorWrites.catch(() => {});
@@ -1593,7 +1613,8 @@ function setupMode() {
   $("#storage-mode").textContent = STATIC_MODE ? "内容保存在此浏览器 · 请定期备份" : "内容工作台 · Python 服务";
   for (const id of ["static-model-help", "static-publish-help"]) $("#" + id).classList.toggle("hidden", !STATIC_MODE);
   if (STATIC_MODE) {
-    for (const id of ["btn-push-draft", "btn-a-sync", "btn-hot", "btn-ap-run", "btn-ap-save", "ap-enabled", "ap-time", "ap-template", "ap-model", "ap-notes"]) $("#" + id).disabled = true;
+    for (const id of ["btn-push-draft", "btn-push-mass"]) $("#" + id).disabled = !WorkbenchCloud.connected;
+    for (const id of ["btn-a-sync", "btn-hot", "btn-ap-run", "btn-ap-save", "ap-enabled", "ap-time", "ap-template", "ap-model", "ap-notes"]) $("#" + id).disabled = true;
     $("#hot-help").textContent = "填写选题，或把新闻原文保存为素材";
     $("#ap-status").textContent = "定时发文需要持续运行的 Python 服务。静态版不会在浏览器关闭后执行任务。";
     $("#a-empty").textContent = "先生成或填写大纲，再写成稿。也可以点击「手动写一篇」直接开始。";
@@ -1625,6 +1646,7 @@ async function init() {
   enhanceTimeInputs();
   syncPickers();
   try {
+    if (STATIC_MODE) await WorkbenchCloud.init();
     const data = await api("/api/bootstrap");
     state.currentArticle = null;
     state.currentDialogue = null;
@@ -1690,7 +1712,7 @@ async function init() {
           const banner = document.createElement("div"); banner.id = "update-banner"; banner.className = "update-banner";
           banner.innerHTML = '<span>工作台有新版本</span><button class="primary small">保存并更新</button>';
           banner.querySelector("button").addEventListener("click", withBusy(banner.querySelector("button"), async () => {
-            if (WorkbenchLocal.busy) throw new Error("请等待当前 AI 请求完成后再更新");
+            if (WorkbenchLocal.busy || WorkbenchCloud.busy) throw new Error("请等待当前请求完成后再更新");
             await saveEditor();
             navigator.serviceWorker.addEventListener("controllerchange", () => { location.reload(); }, { once: true });
             registration.waiting?.postMessage("ACTIVATE_UPDATE");

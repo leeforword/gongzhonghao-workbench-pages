@@ -27,16 +27,30 @@
     try {
       const headers = { "Content-Type": "application/json" };
       if (model.api_key) headers.Authorization = `Bearer ${model.api_key}`;
-      const response = await fetch(`${base.href.replace(/\/$/, "")}/chat/completions`, {
+      const responses = model.api_type === "responses";
+      const payload = responses
+        ? { model: model.model, input: messages, max_output_tokens: Math.max(128, maxTokens), stream: false, store: false }
+        : { model: model.model, messages, temperature, max_tokens: maxTokens, stream: false };
+      const response = await fetch(`${base.href.replace(/\/$/, "")}/${responses ? "responses" : "chat/completions"}`, {
         method: "POST", headers, signal: controller.signal, cache: "no-store", credentials: "omit",
-        body: JSON.stringify({ model: model.model, messages, temperature, max_tokens: maxTokens, stream: false }),
+        body: JSON.stringify(payload),
       });
       if (!response.ok) {
-        const messages = { 401: "API Key 无效", 403: "模型接口拒绝访问", 404: "接口地址或模型名不存在", 429: "请求过于频繁或额度不足，请稍后重试" };
+        const messages = { 401: "API Key 无效", 403: "模型接口拒绝此应用访问，请确认供应商允许通用 API 调用", 404: "接口地址或模型名不存在", 429: "请求过于频繁或额度不足，请稍后重试" };
+        if (window.WorkbenchCloud?.owns(base.href)) {
+          const detail = await response.json().catch(() => ({}));
+          throw new Error(detail.message || messages[response.status] || `模型服务请求失败（${response.status}）`);
+        }
         throw new Error(messages[response.status] || `模型接口暂时不可用（${response.status}），请稍后重试`);
       }
       let result;
       try { result = await response.json(); } catch { throw new Error("模型接口未返回有效 JSON，请检查 Base URL"); }
+      if (responses) {
+        const text = result.output_text || (result.output || []).flatMap(item => item.content || []).filter(item => item.type === "output_text").map(item => item.text).join("");
+        if (result.status === "incomplete") throw new Error("模型输出被截断，请缩短篇幅或要求后重试");
+        if (!text.trim()) throw new Error("模型未返回文字，请确认 Responses API 支持此模型");
+        return text.trim();
+      }
       const choice = result.choices?.[0];
       const text = choice?.message?.content;
       if (choice?.finish_reason === "length") throw new Error("模型输出被截断，请缩短篇幅或要求后重试");
@@ -126,7 +140,8 @@
       data[key] = p[key].map(item => {
         const next = key === "models" ? {
           id: item.id, name: String(item.name || item.model || "未命名模型"), model: String(item.model || ""),
-          base_url: String(item.base_url || "").replace(/\/$/, ""), api_key: String(item.api_key || ""),
+           base_url: String(item.base_url || "").replace(/\/$/, ""), api_key: String(item.api_key || ""),
+           api_type: item.api_type === "responses" ? "responses" : "chat_completions",
         } : { id: item.id, name: String(item.name || "未命名栏目"), description: String(item.description || ""), prompt: String(item.prompt || ""), default_words: Math.max(200, Math.min(10000, Number(item.default_words) || 1600)) };
         if (!next.id || used.has(next.id)) next.id = S.id();
         used.add(next.id);
@@ -144,7 +159,17 @@
     });
     if (route === "/api/typeset/reset") return S.change(data => { data.typeset = S.normalizeTypeset(); return { typeset: data.typeset }; });
     if (route === "/api/autopilot") return { config: { enabled: false } };
-    if (route.startsWith("/api/autopilot/") || parts[3] === "push" || route === "/api/metrics/fetch") throw new Error("此功能需要运行 Python 服务，请使用本地工作台；静态版可导出文章后手动发布");
+    if (parts[1] === "articles" && parts[3] === "push") {
+      const data = await S.read();
+      const article = find(data.articles, parts[2], "文章");
+      const result = await WorkbenchCloud.push(article, data.typeset, p.mode || "draft");
+      return S.change(current => {
+        const latest = find(current.articles, parts[2], "文章");
+        latest.status = result.status; latest.wechat = result;
+        return { ...result, article: latest };
+      });
+    }
+    if (route.startsWith("/api/autopilot/") || route === "/api/metrics/fetch") throw new Error("此功能需要运行 Python 服务，请使用本地工作台");
     if (route === "/api/topics/hot") throw new Error("静态版无法保证实时热点来源，请手动填写选题，或把有来源的新闻保存为素材");
     if (route === "/api/articles" && method === "GET") return { articles: (await S.read()).articles };
     if (parts[1] === "articles" && parts[2]) return S.change(data => {
