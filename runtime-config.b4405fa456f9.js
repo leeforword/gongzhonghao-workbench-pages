@@ -1,0 +1,1 @@
+window.WORKBENCH_CONFIG = {"mode": "static", "pairingKey": {"kty": "EC", "crv": "P-256", "x": "TIyjuNSz8hMkS897k4kSRQNZFCdL4wAkCKo6-dY_B1A", "y": "s-wDXSzq365J5Nkn20mmeyZntTWLb8tC3NbIY4khSnM"}, "connectionDiscovery": "./phone-endpoint.json"};

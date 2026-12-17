@@ -956,6 +956,10 @@ window.addEventListener("workbench:connected", () => {
   switchTab("me");
   openMe("articles");
 });
+window.addEventListener("workbench:paired", () => { switchTab("me"); openMe("articles"); });
+window.addEventListener("workbench:connection-error", () => {
+  if (WorkbenchCloud.hasPending) showWechatConnection();
+});
 
 async function pushCurrentArticle(mode) {
   if (STATIC_MODE && !WorkbenchCloud.connected) { showWechatConnection(); return; }
@@ -1020,6 +1024,8 @@ function renderArticles() {
       ? "「存入草稿箱」只存草稿；「一键发送」会群发给全部粉丝，需确认并保持电脑和连接窗口开启。"
       : "「存入草稿箱」只存草稿；「一键发送」会群发给全部粉丝，提交前需要确认。";
   $("#btn-articles-connect").classList.toggle("hidden", connected);
+  $("#btn-articles-reconnect").classList.toggle("hidden", !STATIC_MODE || !connected);
+  if (STATIC_MODE) WorkbenchCloud.render();
   if (!state.articles.length) {
     box.innerHTML = '<div class="empty">还没有文章。去「写作台」生成一篇吧。</div>';
     return;
@@ -1743,7 +1749,8 @@ async function init() {
     $("#workspace").inert = false;
     $(".tabbar").inert = false;
     $("#startup-status").classList.add("hidden");
-    if (STATIC_MODE && WorkbenchCloud.hasPending) showWechatConnection();
+    if (STATIC_MODE && WorkbenchCloud.hasPending && !WorkbenchCloud.autoPairing) showWechatConnection();
+    if (STATIC_MODE) WorkbenchCloud.start();
     if (STATIC_MODE && "serviceWorker" in navigator && isSecureContext) {
       navigator.serviceWorker.register("./sw.js").then(registration => {
         const offerUpdate = () => {

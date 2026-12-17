@@ -16,6 +16,7 @@
     return parsed;
   }
   async function chat(model, messages, { maxTokens = 5000, temperature = 0.7, timeout = 180000 } = {}) {
+    model = await window.WorkbenchCloud.resolveModel(model);
     required(model?.model, "请先填写并保存模型名");
     let base;
     try { base = new URL(model.base_url); } catch { throw new Error("模型 Base URL 无效，请填写完整的 https:// 地址"); }
