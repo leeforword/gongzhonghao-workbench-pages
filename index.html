@@ -220,6 +220,20 @@
       <p id="articles-connection-status" class="muted small" role="status"></p>
       <button id="btn-articles-reconnect" class="ghost small">重新连接</button>
       <button id="btn-articles-connect" class="primary hidden" style="margin-bottom:12px">连接公众号</button>
+      <div id="phone-sync-card" class="card">
+        <div class="row wrap">
+          <button id="btn-sync-now" class="primary small">同步到电脑</button>
+          <span id="phone-sync-status" class="muted small" role="status"></span>
+        </div>
+        <p class="muted small" style="margin-top:6px">手机写好的文章、素材和对话会同步到电脑文章库，电脑上可直接发送；电脑上的修改也会回到手机。同步不会自动发送，也不会删除内容。</p>
+      </div>
+      <div id="desktop-sync-card" class="card hidden">
+        <div class="row wrap">
+          <button id="btn-desktop-sync-refresh" class="ghost small">刷新文章库</button>
+          <span id="desktop-sync-status" class="muted small" role="status"></span>
+        </div>
+        <p class="muted small" style="margin-top:6px">在手机上打开文章库后会自动同步；手机写好的日记和文章会出现在下方，点「存入草稿箱」或「一键发送」即可发出。</p>
+      </div>
       <div class="card"><div id="articles-list" class="list"></div></div>
     </div>
 
@@ -397,10 +411,11 @@
 <script defer src="./runtime-config.b4405fa456f9.js"></script>
 <script defer src="./vendor/markdown-it.min.38c70a1e7ca9.js"></script>
 <script defer src="./vendor/fflate.c3b34f2e9f5e.js"></script>
-<script defer src="./storage.9fc6d216ecc0.js"></script>
+<script defer src="./storage.91f135a628ce.js"></script>
 <script defer src="./article-renderer.79fbd0b1d9fb.js"></script>
-<script defer src="./local-api.f86d62b410a4.js"></script>
+<script defer src="./local-api.5a102998a747.js"></script>
 <script defer src="./cloud.f7f07abf2163.js"></script>
-<script defer src="./app.f9638e535886.js"></script>
+<script defer src="./sync.1d82faae4a18.js"></script>
+<script defer src="./app.d2a0e3a62513.js"></script>
 </body>
 </html>

@@ -520,7 +520,11 @@ $("#qn-file").addEventListener("change", async (e) => {
 function openMe(sec) {
   $("#me-menu").classList.add("hidden");
   $$(".me-sub").forEach((p) => p.classList.toggle("hidden", p.id !== `sub-${sec}`));
-  if (sec === "articles") renderArticles();
+  if (sec === "articles") {
+    renderArticles();
+    if (STATIC_MODE) { WorkbenchSync.render(); WorkbenchSync.auto(); }
+    else { syncDesktopArticles(false, true); startDesktopSyncWatch(); }
+  }
   if (sec === "notes") renderNotes();
   if (sec === "theme") renderThemes();
   if (sec === "voice") renderVoice();
@@ -531,6 +535,7 @@ function openMe(sec) {
 function closeMe() {
   $("#me-menu").classList.remove("hidden");
   $$(".me-sub").forEach((p) => p.classList.add("hidden"));
+  stopDesktopSyncWatch();
   window.scrollTo({ top: 0 });
 }
 $$(".me-item").forEach((b) => b.addEventListener("click", () => openMe(b.dataset.me)));
@@ -1012,6 +1017,67 @@ $("#btn-a-sync").addEventListener("click", withBusy($("#btn-a-sync"), async () =
 }));
 
 /* ---------------- 文章库 ---------------- */
+let desktopSyncTimer = null, desktopSyncRevision = "";
+function updateDesktopSyncLine(status) {
+  const line = $("#desktop-sync-status");
+  if (!line) return;
+  if (!status.synced_at) { line.textContent = "尚未收到手机同步。在手机上打开文章库会自动同步。"; return; }
+  const when = new Date(status.synced_at);
+  const label = Number.isFinite(when.getTime()) ? when.toLocaleString("zh-CN", { hour12: false }).slice(5) : status.synced_at;
+  line.textContent = `上次收到手机同步：${label}（${WorkbenchSync.summaryText(status.summary)}）`;
+}
+async function syncDesktopArticles(announce = false, force = false) {
+  if (STATIC_MODE) return;
+  let status;
+  try { status = await api("/api/sync/status"); } catch { return; }
+  updateDesktopSyncLine(status);
+  const revision = String(status.revision || 0);
+  if (!force && revision === desktopSyncRevision) return;
+  const changed = Boolean(desktopSyncRevision) && revision !== desktopSyncRevision;
+  desktopSyncRevision = revision;
+  try {
+    state.articles = (await api("/api/articles")).articles;
+    renderArticles();
+    if (announce && changed) toast("已收到手机同步的内容，可在文章库直接发送", "ok");
+  } catch (error) { if (announce) toast(error.message, "error"); }
+}
+function startDesktopSyncWatch() {
+  stopDesktopSyncWatch();
+  desktopSyncTimer = setInterval(() => { if (!document.hidden) syncDesktopArticles(true); }, 8000);
+}
+function stopDesktopSyncWatch() {
+  if (desktopSyncTimer) clearInterval(desktopSyncTimer);
+  desktopSyncTimer = null;
+}
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !STATIC_MODE && !$("#sub-articles").classList.contains("hidden")) syncDesktopArticles(true);
+});
+$("#btn-desktop-sync-refresh").addEventListener("click", withBusy($("#btn-desktop-sync-refresh"), async () => {
+  if (STATIC_MODE) return;
+  await syncDesktopArticles(false, true);
+  toast("文章库已刷新", "ok");
+}));
+$("#btn-sync-now").addEventListener("click", withBusy($("#btn-sync-now"), async () => {
+  if (!STATIC_MODE) return;
+  await WorkbenchSync.sync();
+}));
+window.addEventListener("workbench:synced", async () => {
+  if (!STATIC_MODE) return;
+  try {
+    const data = await WorkbenchStore.read();
+    state.articles = data.articles || [];
+    state.notes = data.notes || [];
+    state.tags = WorkbenchStore.tags(state.notes);
+    state.dialogues = data.dialogues || state.dialogues;
+    state.voice = data.voice || state.voice;
+    renderNotes();
+    renderArticles();
+    renderMaterialPicker();
+    if (!state.currentDialogue) renderHome();
+    syncPickers();
+  } catch (error) { toast(error.message, "error"); }
+});
+
 function renderArticles() {
   const box = $("#articles-list");
   const mc = $("#me-articles-count");
@@ -1026,6 +1092,7 @@ function renderArticles() {
   $("#btn-articles-connect").classList.toggle("hidden", connected);
   $("#btn-articles-reconnect").classList.toggle("hidden", !STATIC_MODE || !connected);
   if (STATIC_MODE) WorkbenchCloud.render();
+  if (STATIC_MODE && window.WorkbenchSync) WorkbenchSync.render();
   if (!state.articles.length) {
     box.innerHTML = '<div class="empty">还没有文章。去「写作台」生成一篇吧。</div>';
     return;
@@ -1036,7 +1103,7 @@ function renderArticles() {
     return `<div class="article-card">
       <div class="article-main">
         <div class="article-title">${esc(a.title || "未命名")}</div>
-        <div class="muted small">${esc(a.created)} · ${esc(a.model_name || "")} <span class="badge ${cls}">${esc(label)}</span></div>
+        <div class="muted small">${esc(a.created)} · ${esc(a.model_name || "")} <span class="badge ${cls}">${esc(label)}</span>${a.origin === "phone" ? ' <span class="badge unused">来自手机</span>' : ""}</div>
         <div class="muted small">${esc(a.digest || "")}</div>
       </div>
       <div class="row">
@@ -1656,6 +1723,8 @@ document.addEventListener("keydown", event => {
 });
 function setupMode() {
   $("#backup-menu").classList.toggle("hidden", !STATIC_MODE);
+  $("#phone-sync-card").classList.toggle("hidden", !STATIC_MODE);
+  $("#desktop-sync-card").classList.toggle("hidden", STATIC_MODE);
   $("#storage-mode").textContent = STATIC_MODE ? "内容保存在此浏览器 · 请定期备份" : "内容工作台 · Python 服务";
   for (const id of ["static-model-help", "static-publish-help"]) $("#" + id).classList.toggle("hidden", !STATIC_MODE);
   if (STATIC_MODE) {
@@ -1668,7 +1737,7 @@ function setupMode() {
       $("#a-empty").before(button);
       button.addEventListener("click", withBusy(button, () => withArticleLock(async () => {
         if (state.currentArticle) await saveArticle(true);
-        const article = { id: WorkbenchStore.id(), created: WorkbenchStore.now(), status: "local", title: $("#w-topic").value.trim() || "未命名文章", body: "从这里开始写。", digest: "", titles: [], chat: [] };
+        const article = { id: WorkbenchStore.id(), created: WorkbenchStore.now(), updated: new Date().toISOString(), status: "local", title: $("#w-topic").value.trim() || "未命名文章", body: "从这里开始写。", digest: "", titles: [], chat: [] };
         await WorkbenchStore.change(data => { data.articles.unshift(article); });
         state.articles.unshift(article); setCurrentArticle(article); renderArticles(); scheduleEditorSave();
       })));
@@ -1750,7 +1819,7 @@ async function init() {
     $(".tabbar").inert = false;
     $("#startup-status").classList.add("hidden");
     if (STATIC_MODE && WorkbenchCloud.hasPending && !WorkbenchCloud.autoPairing) showWechatConnection();
-    if (STATIC_MODE) WorkbenchCloud.start();
+    if (STATIC_MODE) WorkbenchCloud.start().then(() => { if (WorkbenchCloud.connected) WorkbenchSync.auto(); });
     if (STATIC_MODE && "serviceWorker" in navigator && isSecureContext) {
       navigator.serviceWorker.register("./sw.js").then(registration => {
         const offerUpdate = () => {

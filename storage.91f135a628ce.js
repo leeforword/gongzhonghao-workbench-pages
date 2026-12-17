@@ -73,7 +73,7 @@
   }
   function newNote(content, tagList = []) {
     if (!string(content).trim()) throw new Error("素材内容不能为空");
-    return { id: id(), created: now(), content: content.trim(), tags: [...new Set(tagList.map(t => string(t, 100).trim()).filter(Boolean))], used: false };
+    return { id: id(), created: now(), updated: new Date().toISOString(), content: content.trim(), tags: [...new Set(tagList.map(t => string(t, 100).trim()).filter(Boolean))], used: false };
   }
   function validateBackup(input) {
     if (!input || input.format !== "content-workbench" || input.version !== 1 || !input.data) throw new Error("不是有效的工作台备份文件，或备份版本不受支持");
@@ -87,16 +87,17 @@
         seen.add(item.id);
         // 只保留本应用使用的字段，拒绝任意对象属性进入应用状态。
         const fields = {
-          notes: ["id", "created", "content"],
-          articles: ["id", "created", "title", "digest", "body", "outline", "status", "topic", "extra", "model_id", "model_name", "template_id", "review_notes", "rating"],
+          notes: ["id", "created", "updated", "content"],
+          articles: ["id", "created", "updated", "origin", "title", "digest", "body", "outline", "status", "topic", "extra", "model_id", "model_name", "template_id", "review_notes", "rating"],
           models: ["id", "name", "model", "base_url", "api_key", "api_type"],
           templates: ["id", "name", "description", "prompt"],
-          dialogues: ["id", "created", "topic", "status", "summary", "carry_summary", "memory_summary", "prev_id"],
+          dialogues: ["id", "created", "updated", "topic", "status", "summary", "carry_summary", "memory_summary", "prev_id"],
         }[key];
         const clean = Object.fromEntries(fields.map(k => [k, string(item[k])]));
         if (key === "notes") { clean.tags = Array.isArray(item.tags) ? item.tags.map(t => string(t, 100)).filter(Boolean) : []; clean.used = !!item.used; }
         if (key === "templates") clean.default_words = Math.max(200, Math.min(10000, Number(item.default_words) || 1600));
         if (key === "articles") {
+          clean.origin = item.origin === "phone" ? "phone" : "";
           clean.titles = Array.isArray(item.titles) ? item.titles.map(t => string(t, 200)) : [];
           clean.material_ids = Array.isArray(item.material_ids) ? item.material_ids.map(t => string(t, 100)) : [];
           clean.abandoned = !!item.abandoned;

@@ -1,8 +1,8 @@
 /* 仅缓存同源公开静态资源；不拦截 AI 请求或用户数据。 */
-const CACHE = "content-workbench-8d062c7186c949b8";
+const CACHE = "content-workbench-aacc353c0fbf45e6";
 const PREFIX = "content-workbench:" + self.registration.scope + ":";
 const SCOPED_CACHE = PREFIX + CACHE;
-const ASSETS = ["./", "./app.f9638e535886.js", "./article-renderer.79fbd0b1d9fb.js", "./bg_amber.9adeb827f9a6.jpg", "./bg_blue.a188ec175610.jpg", "./bg_green.1370496690f1.jpg", "./bg_pink.2ace6787fee3.jpg", "./bg_purple.fb99f372ed9a.jpg", "./cloud.f7f07abf2163.js", "./connect.html", "./icon-192.png", "./icon-512.png", "./icon.svg", "./index.html", "./local-api.f86d62b410a4.js", "./manifest.webmanifest", "./runtime-config.b4405fa456f9.js", "./storage.9fc6d216ecc0.js", "./style.e1a1a0c4d478.css", "./vendor/README.md", "./vendor/fflate-LICENSE", "./vendor/fflate.c3b34f2e9f5e.js", "./vendor/markdown-it-LICENSE", "./vendor/markdown-it.min.38c70a1e7ca9.js"];
+const ASSETS = ["./", "./app.d2a0e3a62513.js", "./article-renderer.79fbd0b1d9fb.js", "./bg_amber.9adeb827f9a6.jpg", "./bg_blue.a188ec175610.jpg", "./bg_green.1370496690f1.jpg", "./bg_pink.2ace6787fee3.jpg", "./bg_purple.fb99f372ed9a.jpg", "./cloud.f7f07abf2163.js", "./connect.html", "./icon-192.png", "./icon-512.png", "./icon.svg", "./index.html", "./local-api.5a102998a747.js", "./manifest.webmanifest", "./runtime-config.b4405fa456f9.js", "./storage.91f135a628ce.js", "./style.e1a1a0c4d478.css", "./sync.1d82faae4a18.js", "./vendor/README.md", "./vendor/fflate-LICENSE", "./vendor/fflate.c3b34f2e9f5e.js", "./vendor/markdown-it-LICENSE", "./vendor/markdown-it.min.38c70a1e7ca9.js"];
 const urls = new Set(ASSETS.map(path => new URL(path, self.registration.scope).href));
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(SCOPED_CACHE).then(cache => cache.addAll(ASSETS)));

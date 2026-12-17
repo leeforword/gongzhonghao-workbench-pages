@@ -3,6 +3,7 @@
   "use strict";
   const S = window.WorkbenchStore;
   let activeAi = 0;
+  const touch = item => { item.updated = new Date().toISOString(); return item; };
   const required = (value, message) => { if (!String(value || "").trim()) throw new Error(message); return String(value).trim(); };
   const find = (items, id, label) => { const item = items.find(x => x.id === id); if (!item) throw new Error(`${label}不存在，请刷新后重试`); return item; };
   const feedback = (data, text) => { data.voice.feedback = `${data.voice.feedback || ""}\n[${S.now()}] ${text}`.trim(); };
@@ -133,6 +134,7 @@
         if ("content" in p) note.content = required(p.content, "内容不能为空");
         if ("tags" in p) note.tags = [...new Set(p.tags.map(String).map(t => t.trim()).filter(Boolean))];
         if ("used" in p) note.used = !!p.used;
+        touch(note);
       } else throw new Error("不支持的素材操作");
       return { note, tags: S.tags(data.notes) };
     });
@@ -166,7 +168,7 @@
       const result = await WorkbenchCloud.push(article, data.typeset, p.mode || "draft");
       return S.change(current => {
         const latest = find(current.articles, parts[2], "文章");
-        latest.status = result.status; latest.wechat = result;
+        latest.status = result.status; latest.wechat = result; touch(latest);
         return { ...result, article: latest };
       });
     }
@@ -176,8 +178,8 @@
     if (parts[1] === "articles" && parts[2]) return S.change(data => {
       const article = find(data.articles, parts[2], "文章");
       if (method === "DELETE") { data.articles = data.articles.filter(a => a.id !== article.id); if (data.editor?.articleId === article.id) data.editor = null; return { articles: data.articles }; }
-      if (method === "PUT") { required(p.title, "标题不能为空"); required(p.body, "正文不能为空"); for (const key of ["title", "digest", "body", "outline"]) if (key in p) article[key] = String(p[key]); }
-      if (method === "POST" && parts[3] === "feedback") { article.rating = p.rating; article.abandoned = !!p.abandoned; article.metrics = p.metrics || {}; }
+      if (method === "PUT") { required(p.title, "标题不能为空"); required(p.body, "正文不能为空"); for (const key of ["title", "digest", "body", "outline"]) if (key in p) article[key] = String(p[key]); touch(article); }
+      if (method === "POST" && parts[3] === "feedback") { article.rating = p.rating; article.abandoned = !!p.abandoned; article.metrics = p.metrics || {}; touch(article); }
       return { article };
     });
     const data = await S.read();
@@ -193,10 +195,10 @@
     if (route === "/api/write/outline") return { outline: await ask(data, p, `${writingContext(data, p)}\n先分析作者视角、读者视角，再给出 3~4 节结构大纲与写作边界。只输出可修改的 Markdown 文本。`, { maxTokens: 2000 }) };
     if (route === "/api/write/article") {
       required(p.topic, "请填写选题"); required(p.outline, "请先生成或填写大纲");
-      const article = { id: S.id(), created: S.now(), status: "local", topic: p.topic, outline: p.outline, extra: p.extra,
+      const article = touch({ id: S.id(), created: S.now(), status: "local", topic: p.topic, outline: p.outline, extra: p.extra,
         model_id: p.model_id, model_name: find(data.models, p.model_id, "模型").name, template_id: p.template_id,
         material_ids: p.material_ids || [], chat: [], ...articleResult(json(await ask(data, p,
-          `${writingContext(data, p)}\n大纲：${p.outline}\n按大纲写完整文章。从具体场景写起，结尾自然停住，少用套话、比喻和排比。不增加未出现的事实。用 ## 标题、**加粗**、++下划线++，不加 AI 声明。只输出 JSON：{\"titles\":[\"标题1\",\"标题2\",\"标题3\"],\"digest\":\"54字以内摘要\",\"body\":\"完整Markdown正文\"}`))) };
+          `${writingContext(data, p)}\n大纲：${p.outline}\n按大纲写完整文章。从具体场景写起，结尾自然停住，少用套话、比喻和排比。不增加未出现的事实。用 ## 标题、**加粗**、++下划线++，不加 AI 声明。只输出 JSON：{\"titles\":[\"标题1\",\"标题2\",\"标题3\"],\"digest\":\"54字以内摘要\",\"body\":\"完整Markdown正文\"}`)))});
       // 成稿先保存，再由作者打磨，避免第二次模型请求失败导致整篇文章丢失。
       return S.change(current => { current.articles.unshift(article); current.notes.forEach(n => { if (article.material_ids.includes(n.id)) n.used = true; }); return { article, articles: current.articles, notes: current.notes, tags: S.tags(current.notes) }; });
     }
@@ -210,7 +212,7 @@
       const result = json(await ask(data, p, `文章：${JSON.stringify({ title: article.title, digest: article.digest, body: article.body })}\n最近对话：${JSON.stringify((article.chat || []).slice(-6))}\n作者说：${p.message}\n回应作者。如果需要改稿，给完整正文；仅讨论偏好就将 body 留空。只输出 JSON：{\"reply\":\"1~3句回应\",\"title\":\"\",\"digest\":\"\",\"body\":\"\"}`));
       const proposal = result.body ? articleResult(result, article) : null;
       const reply = String(result.reply || "收到，我记下了。");
-      return S.change(current => { const latest = find(current.articles, p.article_id, "文章"); latest.chat ||= []; latest.chat.push({ role: "user", content: p.message }, { role: "assistant", content: reply, has_proposal: !!proposal }); feedback(current, p.message); return { article: latest, reply, proposal }; });
+      return S.change(current => { const latest = find(current.articles, p.article_id, "文章"); latest.chat ||= []; latest.chat.push({ role: "user", content: p.message }, { role: "assistant", content: reply, has_proposal: !!proposal }); touch(latest); feedback(current, p.message); return { article: latest, reply, proposal }; });
     }
     if (route === "/api/interviews") return { dialogues: data.dialogues };
     if (parts[1] === "interview" && method === "GET") return { dialogue: find(data.dialogues, parts[2], "对话") };
@@ -222,7 +224,7 @@
       if (action === "to-note") return S.change(current => { const d = find(current.dialogues, dialogue.id, "对话"); const note = S.newNote(dialogueText(d), ["对话", d.topic || "写作对话"]); current.notes.unshift(note); return { notes: current.notes, tags: S.tags(current.notes), message: "完整对话已存入素材库" }; });
       if (action === "finish") {
         const summary = await ask(data, p, `总结这段对话中作者明确表达的写作偏好、关键结论和疑问，300 字以内，不编造。\n${dialogueText(dialogue).slice(-18000)}`, { maxTokens: 800 });
-        return S.change(current => { const d = find(current.dialogues, dialogue.id, "对话"); d.status = "finished"; d.summary = summary; feedback(current, summary); current.voice.ideal = `${current.voice.ideal || ""}\n${summary}`.trim(); return { dialogue: d, dialogues: current.dialogues, voice: current.voice }; });
+        return S.change(current => { const d = find(current.dialogues, dialogue.id, "对话"); d.status = "finished"; d.summary = summary; touch(d); feedback(current, summary); current.voice.ideal = `${current.voice.ideal || ""}\n${summary}`.trim(); return { dialogue: d, dialogues: current.dialogues, voice: current.voice }; });
       }
       let carry = "";
       if (action === "continue") {
@@ -249,8 +251,9 @@
         if (dialogue) { target.memory_summary = dialogue.memory_summary || ""; target.compressed_until = dialogue.compressed_until || 0; }
         if (action === "reply" && target.rounds.length) target.rounds.at(-1).answers.push({ answer: p.text || "继续", question: target.rounds.at(-1).questions?.[0]?.question || "继续聊" });
         target.rounds.push(newRound);
+        touch(target);
         if (!dialogue) current.dialogues.unshift(target);
-        if (action === "continue") find(current.dialogues, original.id, "对话").status = "closed";
+        if (action === "continue") { const old = find(current.dialogues, original.id, "对话"); old.status = "closed"; touch(old); }
         if (newRound.style_hint) feedback(current, newRound.style_hint);
         return { dialogue: target, dialogues: current.dialogues };
       });
