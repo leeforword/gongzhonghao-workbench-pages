@@ -41,6 +41,25 @@
     pending = null;
     return profile;
   }
+  function fromLink(text) {
+    let url, encoded;
+    try {
+      url = new URL(text.trim());
+      encoded = new URLSearchParams(url.hash.slice(1)).get("setup");
+      if (url.origin !== location.origin || url.pathname !== location.pathname || !encoded || encoded.length > 10000) throw new Error();
+      const bytes = Uint8Array.from(atob(encoded.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+      const setup = JSON.parse(new TextDecoder().decode(bytes));
+      validate(setup);
+      return setup;
+    } catch { throw new Error("请粘贴电脑二维码页生成的完整连接链接（包含 #setup=），无需填写微信 AppSecret"); }
+  }
+  async function applyConnection(setup) {
+    await window.saveEditor();
+    const profile = await connect(setup);
+    await window.init();
+    window.dispatchEvent(new Event("workbench:connected"));
+    toast(profile.wechat ? "连接成功，可以返回文章库发送" : `已连接；${profile.wechat_message}`, profile.wechat ? "ok" : "info");
+  }
   async function init() {
     connection = (await S.read()).cloud;
     if (!connection?.token) connection = null;
@@ -94,23 +113,30 @@
     document.querySelector("#cloud-token").value = pending?.token || "";
     if (pending) document.querySelector("#cloud-settings details").open = true;
   }
-  window.WorkbenchCloud = { init, connect, push, render, request, get connected() { return !!connection; }, get busy() { return active > 0; }, owns(url) { return !!connection && url.startsWith(connection.endpoint + "/"); } };
+  window.WorkbenchCloud = { init, connect, push, render, request, get hasPending() { return !!pending; }, get connected() { return !!connection; }, get busy() { return active > 0; }, owns(url) { return !!connection && url.startsWith(connection.endpoint + "/"); } };
+  document.querySelector("#btn-cloud-link-connect").addEventListener("click", async event => {
+    const button = event.target; if (button.disabled) return; button.disabled = true;
+    try {
+      const input = document.querySelector("#cloud-link");
+      const setup = fromLink(input.value);
+      input.value = "";
+      await applyConnection(setup);
+    } catch (error) { toast(error.message, "error"); }
+    finally { button.disabled = false; }
+  });
   document.querySelector("#btn-cloud-import").addEventListener("click", () => document.querySelector("#cloud-file").click());
   document.querySelector("#cloud-file").addEventListener("change", async event => {
     const file = event.target.files[0]; if (!file) return;
     try {
       if (file.size > 10000) throw new Error("连接配置文件过大");
-      const profile = await connect(JSON.parse(await file.text()));
-      await window.init();
-      toast(profile.wechat ? "连接成功，GPT 6.1 SOL 与公众号推送已配置" : `云端已连接；${profile.wechat_message}`, "ok");
+      await applyConnection(JSON.parse(await file.text()));
     } catch (error) { toast(error.message, "error"); }
     finally { event.target.value = ""; }
   });
   document.querySelector("#btn-cloud-connect").addEventListener("click", async event => {
     const button = event.target; if (button.disabled) return; button.disabled = true;
     try {
-      const profile = await connect({ format: "content-workbench-connection", version: 1, endpoint: document.querySelector("#cloud-endpoint").value.trim(), token: document.querySelector("#cloud-token").value.trim() });
-      await window.init(); toast(profile.wechat ? "连接成功，公众号草稿箱可用" : `已连接；${profile.wechat_message}`, "ok");
+      await applyConnection({ format: "content-workbench-connection", version: 1, kind: pending?.kind || connection?.kind || "local", endpoint: document.querySelector("#cloud-endpoint").value.trim(), token: document.querySelector("#cloud-token").value.trim() });
     } catch (error) { toast(error.message, "error"); }
     finally { button.disabled = false; }
   });

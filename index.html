@@ -217,6 +217,7 @@
     <div id="sub-articles" class="me-sub hidden">
       <div class="me-sub-head"><button class="me-back">‹ 我的</button><span>文章库</span></div>
       <p id="articles-push-help" class="muted small" style="margin:0 4px 8px"></p>
+      <button id="btn-articles-connect" class="primary hidden" style="margin-bottom:12px">连接公众号</button>
       <div class="card"><div id="articles-list" class="list"></div></div>
     </div>
 
@@ -318,6 +319,10 @@
       <div id="cloud-settings" class="card hidden">
         <div class="card-title">电脑连接与公众号推送</div>
         <p id="cloud-status" class="muted small"></p>
+        <p class="muted small">电脑打开「手机连接」二维码页，用当前保存文章的浏览器扫码，或复制连接链接粘贴到下方。微信和系统浏览器的数据各自保存。</p>
+        <label for="cloud-link">电脑生成的完整连接链接</label>
+        <input id="cloud-link" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="粘贴连接链接（包含 #setup=）">
+        <button id="btn-cloud-link-connect" class="primary" style="margin:10px 0">连接公众号</button>
         <div class="row wrap">
           <button id="btn-cloud-import" class="primary">导入电脑连接</button>
           <button id="btn-cloud-test" class="ghost">检查公众号连接</button>
@@ -393,7 +398,7 @@
 <script defer src="./storage.9fc6d216ecc0.js"></script>
 <script defer src="./article-renderer.79fbd0b1d9fb.js"></script>
 <script defer src="./local-api.895d3d8048c4.js"></script>
-<script defer src="./cloud.d1be7d9fdac5.js"></script>
-<script defer src="./app.4eb7e108ddfe.js"></script>
+<script defer src="./cloud.19632a05f199.js"></script>
+<script defer src="./app.1d0108a0ecd9.js"></script>
 </body>
 </html>
