@@ -134,7 +134,9 @@
     try {
       url = new URL(text.trim());
       encoded = new URLSearchParams(url.hash.slice(1)).get("setup");
-      if (url.origin !== location.origin || url.pathname !== location.pathname || !encoded || encoded.length > 10000) throw new Error();
+      const base = new URL("./", location.href);
+      const entryPaths = [base.pathname, new URL("index.html", base).pathname, new URL("connect.html", base).pathname];
+      if (url.origin !== location.origin || !entryPaths.includes(url.pathname) || !encoded || encoded.length > 10000) throw new Error();
       const bytes = Uint8Array.from(atob(encoded.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
       const setup = await unpack(JSON.parse(new TextDecoder().decode(bytes)));
       validate(setup);
