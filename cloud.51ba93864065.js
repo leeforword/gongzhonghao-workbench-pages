@@ -212,16 +212,218 @@
     const data = await S.read();
     return request("/api/wechat/push", { mode, confirm_mass: mode === "mass", article: { title: article.title, digest: article.digest || "", content_html: WorkbenchRenderer.content(article, typeset), cover: cover(article, data.account) } });
   }
+  let desktopPhoneLoading = false, lastPhoneFetch = 0;
+
+  async function loadDesktopPhone() {
+    if (window.WORKBENCH_CONFIG?.mode === "static" || desktopPhoneLoading) return;
+    const image = document.querySelector("#desktop-phone-qr");
+    const status = document.querySelector("#desktop-phone-status");
+    if (!image || !status) return;
+    desktopPhoneLoading = true;
+    lastPhoneFetch = Date.now();
+    try {
+      const response = await fetch("/api/phone/connect", { cache: "no-store" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || "无法读取连接二维码");
+      if (!data.available) {
+        image.removeAttribute("src");
+        status.textContent = data.message || "请先启动手机连接服务";
+        return;
+      }
+      if (!diagramSafe(data.qr)) throw new Error("二维码图片无效，请重启手机连接服务");
+      image.src = data.qr;
+      let host = "";
+      try { host = new URL(data.endpoint).host; } catch { /* 地址由服务端校验 */ }
+      status.textContent = "用手机工作台内的「扫码连接电脑」扫描上方二维码" + (host ? " · 当前地址 " + host : "");
+    } catch (error) {
+      image.removeAttribute("src");
+      status.textContent = error.message || "无法读取连接二维码，请确认电脑工作台服务正在运行";
+    } finally {
+      desktopPhoneLoading = false;
+    }
+  }
+  function diagramSafe(value) {
+    return typeof value === "string" && value.startsWith("data:image/png;base64,") && value.length <= 2_000_000;
+  }
+
+  /* 软件内摄像头/相册扫码：二维码只在本机解码，沿用签名校验后再连接。 */
+  const scanModal = document.querySelector("#scan-modal");
+  let scanStream = null, scanTimer = null, scanOpen = false, scanBusy = false;
+  function setScanStatus(text) {
+    const status = document.querySelector("#scan-status");
+    if (status) status.textContent = text;
+  }
+  function stopCamera() {
+    if (scanTimer) { clearTimeout(scanTimer); scanTimer = null; }
+    const video = document.querySelector("#scan-video");
+    const stage = document.querySelector("#scan-stage");
+    if (video) {
+      try { video.pause(); } catch { /* 已停止 */ }
+      video.srcObject = null;
+    }
+    if (scanStream) {
+      scanStream.getTracks().forEach(track => track.stop());
+      scanStream = null;
+    }
+    stage?.classList.add("hidden");
+  }
+  function closeScanner() {
+    scanOpen = false;
+    scanBusy = false;
+    stopCamera();
+    scanModal?.classList.add("hidden");
+    const button = document.querySelector("#btn-scan-start");
+    if (button) button.textContent = "开启摄像头扫码";
+    setScanStatus("");
+  }
+  async function connectQrText(text) {
+    try {
+      const setup = await fromLink(text);
+      await applyConnection(setup);
+      closeScanner();
+    } catch (error) {
+      scanBusy = false;
+      const message = error?.message || "二维码无法识别";
+      setScanStatus(message.includes("二维码") ? message : `二维码无效：${message}。可重新扫码，或关闭后用连接链接。`);
+      const button = document.querySelector("#btn-scan-start");
+      if (button) button.textContent = "重新开启摄像头扫码";
+    }
+  }
+  function decodePixels(data, width, height) {
+    if (typeof window.jsQR !== "function") throw new Error("扫码组件未加载，请刷新页面后重试");
+    const code = window.jsQR(data, width, height, { inversionAttempts: "attemptBoth" });
+    return code?.data || "";
+  }
+  async function startCamera() {
+    if (!scanOpen) return;
+    if (typeof window.jsQR !== "function") {
+      setScanStatus("扫码组件未加载，请刷新页面，或点「从相册选二维码」/粘贴连接链接。");
+      return;
+    }
+    stopCamera();
+    scanBusy = false;
+    const video = document.querySelector("#scan-video");
+    const stage = document.querySelector("#scan-stage");
+    const button = document.querySelector("#btn-scan-start");
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setScanStatus("此浏览器不能在页面内开启摄像头。点「从相册选二维码」选择电脑屏幕上的二维码截图，或关闭后粘贴连接链接。");
+      return;
+    }
+    setScanStatus("正在请求摄像头权限…");
+    if (button) button.textContent = "正在开启摄像头…";
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+      if (!scanOpen) { stream.getTracks().forEach(track => track.stop()); return; }
+      scanStream = stream;
+      video.srcObject = stream;
+      stage?.classList.remove("hidden");
+      await video.play();
+      if (button) button.textContent = "重新开启摄像头扫码";
+      setScanStatus("把电脑工作台上的二维码放入取景框，识别后会自动连接…");
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      const scan = () => {
+        scanTimer = null;
+        if (!scanOpen || !scanStream) return;
+        scanTimer = setTimeout(scan, 160);
+        if (scanBusy || video.readyState < 2 || !video.videoWidth) return;
+        const scale = Math.min(1, 800 / Math.max(video.videoWidth, video.videoHeight));
+        const width = Math.max(1, Math.round(video.videoWidth * scale));
+        const height = Math.max(1, Math.round(video.videoHeight * scale));
+        if (canvas.width !== width) canvas.width = width;
+        if (canvas.height !== height) canvas.height = height;
+        context.drawImage(video, 0, 0, width, height);
+        let text = "";
+        try { text = decodePixels(context.getImageData(0, 0, width, height).data, width, height); }
+        catch { return; }
+        if (!text || scanBusy) return;
+        scanBusy = true;
+        stopCamera();
+        setScanStatus("已识别二维码，正在连接电脑…");
+        connectQrText(text);
+      };
+      scan();
+    } catch (error) {
+      stopCamera();
+      if (button) button.textContent = "开启摄像头扫码";
+      const name = error?.name || "";
+      if (name === "NotAllowedError" || name === "SecurityError") setScanStatus("未获得摄像头权限。请在浏览器设置中允许摄像头，或点「从相册选二维码」选择二维码截图。");
+      else if (name === "NotFoundError" || name === "OverconstrainedError") setScanStatus("没有检测到可用摄像头。请点「从相册选二维码」选择二维码截图，或关闭后粘贴连接链接。");
+      else setScanStatus("无法开启摄像头：" + (error?.message || "未知错误") + "。可点「从相册选二维码」或关闭后粘贴连接链接。");
+    }
+  }
+  function openScanner() {
+    if (!scanModal || window.WORKBENCH_CONFIG?.mode !== "static") return;
+    scanModal.classList.remove("hidden");
+    scanOpen = true;
+    scanBusy = false;
+    const button = document.querySelector("#btn-scan-start");
+    if (button) button.textContent = "开启摄像头扫码";
+    setScanStatus("正在打开摄像头…");
+    startCamera();
+  }
+  function decodeImageFile(file) {
+    if (file.size > 15 * 1024 * 1024) return Promise.reject(new Error("图片过大，请选择小于 15MB 的二维码截图"));
+    if (typeof window.jsQR !== "function") return Promise.reject(new Error("扫码组件未加载，请刷新页面后重试"));
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("无法读取这张图片"));
+      reader.onload = () => {
+        const image = new Image();
+        image.onerror = () => reject(new Error("图片格式无法识别，请选择 PNG/JPG 二维码截图"));
+        image.onload = () => {
+          try {
+            const scale = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight));
+            const width = Math.max(1, Math.round(image.naturalWidth * scale));
+            const height = Math.max(1, Math.round(image.naturalHeight * scale));
+            const canvas = document.createElement("canvas");
+            canvas.width = width; canvas.height = height;
+            const context = canvas.getContext("2d", { willReadFrequently: true });
+            context.drawImage(image, 0, 0, width, height);
+            const text = decodePixels(context.getImageData(0, 0, width, height).data, width, height);
+            if (text) resolve(text);
+            else reject(new Error("没有从图片中识别到二维码，请换一张清晰的电脑屏幕截图"));
+          } catch (error) { reject(error instanceof Error ? error : new Error("图片识别失败")); }
+        };
+        image.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+  async function scanImageFile(file) {
+    if (!file || scanBusy) return;
+    scanBusy = true;
+    stopCamera();
+    const button = document.querySelector("#btn-scan-start");
+    if (button) button.textContent = "开启摄像头扫码";
+    setScanStatus("正在识别二维码图片…");
+    try {
+      const text = await decodeImageFile(file);
+      setScanStatus("已识别二维码，正在连接电脑…");
+      await connectQrText(text);
+    } catch (error) {
+      scanBusy = false;
+      setScanStatus((error?.message || "二维码识别失败") + " 可重新开启摄像头，或换一张二维码截图。");
+    }
+  }
+
   function render() {
     const panel = document.querySelector("#cloud-settings");
     if (!panel) return;
-    panel.classList.toggle("hidden", window.WORKBENCH_CONFIG?.mode !== "static");
-    updateStatus();
-    document.querySelector("#cloud-endpoint").value = pending?.endpoint || connection?.endpoint || window.WORKBENCH_CONFIG?.cloudEndpoint || "";
-    document.querySelector("#cloud-token").value = pending?.token || "";
-    if (pending) document.querySelector("#cloud-settings details").open = true;
+    const staticMode = window.WORKBENCH_CONFIG?.mode === "static";
+    panel.classList.toggle("hidden", !staticMode);
+    const desktopCard = document.querySelector("#desktop-phone-card");
+    if (desktopCard) desktopCard.classList.toggle("hidden", staticMode);
+    if (staticMode) {
+      updateStatus();
+      document.querySelector("#cloud-endpoint").value = pending?.endpoint || connection?.endpoint || window.WORKBENCH_CONFIG?.cloudEndpoint || "";
+      document.querySelector("#cloud-token").value = pending?.token || "";
+      if (pending) document.querySelector("#cloud-settings details").open = true;
+    } else if (Date.now() - lastPhoneFetch > 4000) {
+      loadDesktopPhone();
+    }
   }
-  window.WorkbenchCloud = { init, start, connect, push, render, request, async resolveModel(model) {
+  window.WorkbenchCloud = { init, start, connect, push, render, request, openScanner, closeScanner, async resolveModel(model) {
     if (model?.id !== "personal-cloud" || !connection) return model;
     await ensure();
     return { ...model, base_url: connection.endpoint + "/v1", api_key: connection.token };
@@ -259,5 +461,22 @@
     finally { button.disabled = false; }
   });
   document.querySelector("#btn-articles-reconnect").addEventListener("click", () => document.querySelector("#btn-cloud-test").click());
+  document.querySelector("#btn-cloud-scan").addEventListener("click", openScanner);
+  document.querySelector("#btn-scan-start").addEventListener("click", startCamera);
+  document.querySelector("#scan-close").addEventListener("click", closeScanner);
+  document.querySelector("#btn-scan-image").addEventListener("click", () => document.querySelector("#scan-file").click());
+  document.querySelector("#scan-file").addEventListener("change", event => {
+    const file = event.target.files[0];
+    event.target.value = "";
+    if (file) scanImageFile(file);
+  });
+  scanModal?.addEventListener("click", event => { if (event.target === scanModal) closeScanner(); });
+  document.addEventListener("keydown", event => { if (event.key === "Escape" && scanOpen) closeScanner(); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden && scanOpen) stopCamera(); });
+  window.addEventListener("pagehide", () => { if (scanOpen) closeScanner(); });
+  document.querySelector("#btn-desktop-phone-refresh").addEventListener("click", () => { lastPhoneFetch = 0; loadDesktopPhone(); });
+  setInterval(() => {
+    if (window.WORKBENCH_CONFIG?.mode !== "static" && !document.hidden && !document.querySelector("#desktop-phone-card")?.classList.contains("hidden") && Date.now() - lastPhoneFetch > 12000) loadDesktopPhone();
+  }, 5000);
   window.addEventListener("online", () => { if (connection) start(); });
 })();

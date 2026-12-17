@@ -525,6 +525,7 @@ function openMe(sec) {
     if (STATIC_MODE) { WorkbenchSync.render(); WorkbenchSync.auto(); }
     else { syncDesktopArticles(false, true); startDesktopSyncWatch(); }
   }
+  if (sec === "models") WorkbenchCloud.render();
   if (sec === "notes") renderNotes();
   if (sec === "theme") renderThemes();
   if (sec === "voice") renderVoice();
@@ -951,8 +952,9 @@ function showWechatConnection(fromArticles = false) {
   switchTab("me");
   openMe("models");
   WorkbenchCloud.render();
-  $("#cloud-settings").scrollIntoView({ block: "start" });
-  toast("请用当前浏览器连接公众号，连接后回到文章库选择发送", "info");
+  const target = STATIC_MODE ? $("#cloud-settings") : $("#desktop-phone-card");
+  target?.scrollIntoView({ block: "start" });
+  toast(STATIC_MODE ? "请点「扫码连接电脑」在软件内扫描电脑上的二维码，连接后回到文章库选择发送" : "请用手机工作台内的「扫码连接电脑」扫描二维码", "info");
 }
 $("#btn-articles-connect").addEventListener("click", () => showWechatConnection(true));
 window.addEventListener("workbench:connected", () => {
@@ -1818,6 +1820,11 @@ async function init() {
     $("#workspace").inert = false;
     $(".tabbar").inert = false;
     $("#startup-status").classList.add("hidden");
+    if (!STATIC_MODE && location.hash === "#phone") {
+      history.replaceState(null, "", location.pathname + location.search);
+      switchTab("me");
+      openMe("models");
+    }
     if (STATIC_MODE && WorkbenchCloud.hasPending && !WorkbenchCloud.autoPairing) showWechatConnection();
     if (STATIC_MODE) WorkbenchCloud.start().then(() => { if (WorkbenchCloud.connected) WorkbenchSync.auto(); });
     if (STATIC_MODE && "serviceWorker" in navigator && isSecureContext) {
